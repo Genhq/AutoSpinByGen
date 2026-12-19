@@ -1,0 +1,530 @@
+task.wait(2)
+
+--  CLAUDE MENU: sidebar tabs (left) + swapping content area (right)
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- ===== CONFIG =====
+local TARGET_STYLES = {"sanju", "Feiko", "Timeskip Hinto"}
+local TARGET_ABILITIES = {"Extra Touch", "Magnetic Pull", "Shield Breaker"}
+local TOGGLE_KEY = Enum.KeyCode.RightShift
+local MIN_INTERVAL = 0.55
+local MAX_INTERVAL = 3
+-- ==================
+
+local COL = {
+	window  = Color3.fromRGB(52, 47, 36),
+	header  = Color3.fromRGB(44, 40, 30),
+	sidebar = Color3.fromRGB(44, 40, 30),
+	tab     = Color3.fromRGB(70, 64, 50),
+	tabOn   = Color3.fromRGB(100, 90, 66),
+	button  = Color3.fromRGB(80, 80, 80),
+	on      = Color3.fromRGB(60, 150, 60),
+	text    = Color3.fromRGB(255, 255, 255),
+	dim     = Color3.fromRGB(200, 200, 200),
+	good    = Color3.fromRGB(150, 255, 150),
+}
+
+local function corner(obj, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = obj
+	return c
+end
+
+local function label(parent, text, size, pos, textSize, font, color)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Size = size
+	l.Position = pos
+	l.Text = text
+	l.TextSize = textSize
+	l.Font = font
+	l.TextColor3 = color
+	l.Parent = parent
+	return l
+end
+
+local function button(parent, text, size, pos, bg)
+	local b = Instance.new("TextButton")
+	b.Size = size
+	b.Position = pos
+	b.BackgroundColor3 = bg
+	b.TextColor3 = COL.text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 15
+	b.Text = text
+	b.AutoButtonColor = true
+	b.BorderSizePixel = 0
+	b.Parent = parent
+	corner(b, 6)
+	return b
+end
+
+-- ===== WINDOW =====
+local old = playerGui:FindFirstChild("AutoSpinMenu")
+if old then old:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "AutoSpinMenu"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 2147483647 -- highest possible: draws above every other ScreenGui
+gui.IgnoreGuiInset = true
+gui.Parent = playerGui
+
+local window = Instance.new("Frame")
+window.Name = "Window"
+window.Size = UDim2.fromOffset(520, 320)
+window.Position = UDim2.new(0.5, -260, 0.5, -160)
+window.BackgroundColor3 = COL.window
+window.BorderSizePixel = 0
+window.ClipsDescendants = true
+window.Active = true
+window.Parent = gui
+corner(window, 8)
+
+-- header (drag handle)
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, 50)
+header.BackgroundColor3 = COL.header
+header.BorderSizePixel = 0
+header.Parent = window
+
+label(header, "🌟 claude", UDim2.new(1, -20, 1, 0), UDim2.fromOffset(12, 0),
+	20, Enum.Font.GothamBold, COL.text).TextXAlignment = Enum.TextXAlignment.Left
+
+do
+	local dragging, dragStart, startPos
+	header.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			dragStart = input.Position
+			startPos = window.Position
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - dragStart
+			window.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+end
+
+-- sidebar (left)
+local sidebar = Instance.new("Frame")
+sidebar.Name = "Sidebar"
+sidebar.Size = UDim2.new(0, 140, 1, -50)
+sidebar.Position = UDim2.fromOffset(0, 50)
+sidebar.BackgroundColor3 = COL.sidebar
+sidebar.BorderSizePixel = 0
+sidebar.Parent = window
+
+-- content area (right)
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Size = UDim2.new(1, -140, 1, -50)
+content.Position = UDim2.fromOffset(140, 50)
+content.BackgroundTransparency = 1
+content.Parent = window
+
+-- ===== TABS =====
+local tabs, pages = {}, {}
+
+local function selectTab(name)
+	for n, t in pairs(tabs) do
+		t.BackgroundColor3 = (n == name) and COL.tabOn or COL.tab
+	end
+	for n, p in pairs(pages) do
+		p.Visible = (n == name)
+	end
+end
+
+local function addTab(name, text, order)
+	local t = button(sidebar, text, UDim2.new(1, -16, 0, 40), UDim2.fromOffset(8, 10 + order * 48), COL.tab)
+	t.Name = name .. "Tab"
+	tabs[name] = t
+
+	local page = Instance.new("Frame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.new(1, 0, 1, 0)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = content
+	pages[name] = page
+
+	t.MouseButton1Click:Connect(function() selectTab(name) end)
+	return page
+end
+
+local stylePage = addTab("Style", "💫 Style Spins", 0)
+local abilityPage = addTab("Ability", "⚡ Ability Spins", 1)
+local codesPage = addTab("Codes", "📝 Codes", 2)
+
+-- ===== SPIN PANEL FACTORY =====
+local function fireRoll(service)
+	return pcall(function()
+		return ReplicatedStorage
+			:WaitForChild("Packages")
+			:WaitForChild("_Index")
+			:WaitForChild("sleitnick_knit@1.7.0")
+			:WaitForChild("knit")
+			:WaitForChild("Services")
+			:WaitForChild(service)
+			:WaitForChild("RF")
+			:WaitForChild("Roll")
+			:InvokeServer(true)
+	end)
+end
+
+-- cfg: title, service, targets (table), detect (function -> found, name)
+local function buildSpinPanel(page, cfg)
+	label(page, cfg.title, UDim2.new(1, -20, 0, 36), UDim2.fromOffset(10, 4),
+		18, Enum.Font.GothamBold, COL.text).TextXAlignment = Enum.TextXAlignment.Left
+
+	local spinBtn = button(page, "🎯 SPIN ONCE", UDim2.new(1, -20, 0, 38), UDim2.fromOffset(10, 46), COL.button)
+	local autoBtn = button(page, "⚡ AUTO: OFF", UDim2.new(1, -20, 0, 38), UDim2.fromOffset(10, 92), COL.button)
+
+	local sliderLabel = label(page, "Interval: 0.55s", UDim2.new(1, -20, 0, 18), UDim2.fromOffset(10, 140),
+		12, Enum.Font.Gotham, COL.dim)
+
+	local sliderBg = Instance.new("Frame")
+	sliderBg.Size = UDim2.new(1, -20, 0, 8)
+	sliderBg.Position = UDim2.fromOffset(10, 162)
+	sliderBg.BackgroundColor3 = Color3.fromRGB(35, 35, 35)
+	sliderBg.BorderSizePixel = 0
+	sliderBg.Parent = page
+	corner(sliderBg, 4)
+
+	local sliderFill = Instance.new("Frame")
+	sliderFill.BackgroundColor3 = Color3.fromRGB(100, 200, 100)
+	sliderFill.BorderSizePixel = 0
+	sliderFill.Parent = sliderBg
+	corner(sliderFill, 4)
+
+	local sliderKnob = Instance.new("Frame")
+	sliderKnob.Size = UDim2.fromOffset(14, 16)
+	sliderKnob.BackgroundColor3 = COL.good
+	sliderKnob.BorderSizePixel = 0
+	sliderKnob.Parent = sliderBg
+	corner(sliderKnob, 3)
+
+	local status = label(page, "✓ Ready", UDim2.new(1, -20, 0, 26), UDim2.fromOffset(10, 182),
+		13, Enum.Font.Gotham, COL.good)
+
+	-- state
+	local rolling, auto, runId = false, false, 0
+	local interval = MIN_INTERVAL
+	local dragging = false
+
+	local function setSlider(percent)
+		percent = math.clamp(percent, 0, 1)
+		sliderFill.Size = UDim2.new(percent, 0, 1, 0)
+		sliderKnob.Position = UDim2.new(percent, -7, 0.5, -8)
+		interval = MIN_INTERVAL + (MAX_INTERVAL - MIN_INTERVAL) * percent
+		sliderLabel.Text = string.format("Interval: %.2fs", interval)
+	end
+	setSlider(0) -- start at MIN_INTERVAL (0.55s)
+
+	local function percentFromInput(input)
+		return (input.Position.X - sliderBg.AbsolutePosition.X) / sliderBg.AbsoluteSize.X
+	end
+
+	local function isPress(input)
+		return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+	end
+
+	sliderBg.InputBegan:Connect(function(input)
+		if isPress(input) then
+			dragging = true
+			setSlider(percentFromInput(input))
+		end
+	end)
+	sliderKnob.InputBegan:Connect(function(input)
+		if isPress(input) then dragging = true end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			setSlider(percentFromInput(input))
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if isPress(input) then dragging = false end
+	end)
+
+	local function setAutoUI(on)
+		autoBtn.Text = on and "⚡ AUTO: ON" or "⚡ AUTO: OFF"
+		autoBtn.BackgroundColor3 = on and COL.on or COL.button
+	end
+
+	local function stopAuto(msg)
+		auto = false
+		runId += 1
+		setAutoUI(false)
+		status.Text = msg or "✓ Stopped"
+	end
+
+	spinBtn.MouseButton1Click:Connect(function()
+		if rolling then return end
+		rolling = true
+		status.Text = "🔄 Rolling..."
+		local ok = fireRoll(cfg.service)
+		rolling = false
+		status.Text = ok and "✓ Done" or "✗ Error"
+	end)
+
+	autoBtn.MouseButton1Click:Connect(function()
+		if auto then
+			stopAuto("✓ Stopped")
+			return
+		end
+
+		local hasTargets = #cfg.targets > 0
+
+		if hasTargets then
+			local found, name = cfg.detect()
+			if found then
+				status.Text = "Already have: " .. tostring(name)
+				return
+			end
+		end
+
+		auto = true
+		runId += 1
+		local myId = runId
+		setAutoUI(true)
+		status.Text = "🔄 Running..."
+
+		task.spawn(function()
+			local count = 0
+			while auto and myId == runId and gui.Parent do
+				if not rolling then
+					rolling = true
+					local ok = fireRoll(cfg.service)
+					rolling = false
+					if ok then
+						count += 1
+						status.Text = "Rolls: " .. count
+						if hasTargets then
+							local hit, hitName = cfg.detect()
+							if hit then
+								stopAuto("🎉 Found: " .. tostring(hitName))
+								break
+							end
+						end
+					end
+				end
+				task.wait(interval)
+			end
+		end)
+	end)
+
+	-- Final panel action: two-click confirmed Data Rollback test.
+	-- This button is included only on Style Spins and Ability Spins, not Codes.
+	local rollbackBtn = button(page, "Roll Back Data", UDim2.new(1, -20, 0, 34), UDim2.fromOffset(10, 226), COL.button)
+	rollbackBtn.TextSize = 14
+	rollbackBtn.BackgroundTransparency = 0.1
+	rollbackBtn.ZIndex = 10
+
+	local rollbackStroke = Instance.new("UIStroke")
+	rollbackStroke.Color = Color3.fromRGB(80, 80, 80)
+	rollbackStroke.Thickness = 1
+	rollbackStroke.Parent = rollbackBtn
+
+	local rollbackArmed = false
+	local rollbackArmedTime = 0
+
+	local function resetRollbackButton()
+		rollbackBtn.Text = "Roll Back Data"
+		rollbackBtn.BackgroundColor3 = COL.button
+		rollbackStroke.Color = Color3.fromRGB(80, 80, 80)
+	end
+
+	local function doRollback()
+		rollbackBtn.Text = "Rolling back..."
+		rollbackBtn.BackgroundColor3 = Color3.fromRGB(60, 60, 60)
+		rollbackStroke.Color = Color3.fromRGB(80, 80, 80)
+
+		local okPath, remote = pcall(function()
+			return ReplicatedStorage.Packages._Index["sleitnick_knit@1.7.0"]
+				.knit.Services.SettingsService.RF.UpdateKeybind
+		end)
+		if not okPath or not remote then
+			rollbackBtn.Text = "Failed: Remote not found"
+			task.wait(2)
+			resetRollbackButton()
+			return
+		end
+
+		local sent = pcall(function()
+			remote:InvokeServer("MouseButton1", true, "Spike\xE2\x80\x8B\x8F")
+		end)
+		if not sent then
+			rollbackBtn.Text = "Failed: Invoke error"
+			task.wait(2)
+			resetRollbackButton()
+			return
+		end
+
+		rollbackBtn.Text = "Teleporting..."
+		local teleportStarted = pcall(function()
+			TeleportService:Teleport(game.PlaceId)
+		end)
+		if not teleportStarted then
+			rollbackBtn.Text = "Teleport failed"
+			task.wait(2)
+			resetRollbackButton()
+		end
+	end
+
+	rollbackBtn.MouseButton1Click:Connect(function()
+		if rollbackArmed then
+			rollbackArmed = false
+			task.spawn(doRollback)
+		else
+			rollbackArmed = true
+			rollbackArmedTime = os.clock()
+			rollbackBtn.Text = "Confirm?"
+			rollbackBtn.BackgroundColor3 = Color3.fromRGB(160, 30, 30)
+			rollbackStroke.Color = Color3.fromRGB(200, 60, 60)
+
+			task.delay(3, function()
+				if rollbackArmed and os.clock() - rollbackArmedTime >= 3 then
+					rollbackArmed = false
+					resetRollbackButton()
+				end
+			end)
+		end
+	end)
+end
+
+-- ===== DETECTION =====
+local function matchesAny(text, targets)
+	local lower = text:lower()
+	for _, t in ipairs(targets) do
+		if lower:find(t:lower(), 1, true) then return true end
+	end
+	return false
+end
+
+local function detectStyle()
+	for _, d in ipairs(playerGui:GetDescendants()) do
+		if d:IsA("TextLabel") and d.Text == "Current Style:" and d.Parent then
+			for _, c in ipairs(d.Parent:GetDescendants()) do
+				if c:IsA("TextLabel") and matchesAny(c.Text, TARGET_STYLES) then
+					return true, c.Text
+				end
+			end
+			break
+		end
+	end
+	return false, nil
+end
+
+local function isShown(obj)
+	local cur = obj
+	while cur and cur ~= playerGui do
+		if cur:IsA("GuiObject") and not cur.Visible then return false end
+		if cur:IsA("ScreenGui") and not cur.Enabled then return false end
+		cur = cur.Parent
+	end
+	return true
+end
+
+local function detectAbility()
+	-- 1) look for a "Current Ability" label (same idea as "Current Style:")
+	for _, d in ipairs(playerGui:GetDescendants()) do
+		if d:IsA("TextLabel") and not d:IsDescendantOf(gui)
+			and d.Text:lower():find("current ability", 1, true) and d.Parent then
+			for _, c in ipairs(d.Parent:GetDescendants()) do
+				if c:IsA("TextLabel") and matchesAny(c.Text, TARGET_ABILITIES) then
+					return true, c.Text
+				end
+			end
+			return false, nil
+		end
+	end
+	-- 2) fallback: any visible label showing one of the target names
+	for _, d in ipairs(playerGui:GetDescendants()) do
+		if d:IsA("TextLabel") and not d:IsDescendantOf(gui) and isShown(d)
+			and matchesAny(d.Text, TARGET_ABILITIES) then
+			return true, d.Text
+		end
+	end
+	return false, nil
+end
+
+-- ===== BUILD PAGES =====
+buildSpinPanel(stylePage, {
+	title = "💫 Style Spins",
+	service = "StyleService",
+	targets = TARGET_STYLES,
+	detect = detectStyle,
+})
+
+buildSpinPanel(abilityPage, {
+	title = "⚡ Ability Spins",
+	service = "AbilityService",
+	targets = TARGET_ABILITIES,
+	detect = detectAbility,
+})
+
+label(codesPage, "📝 Codes", UDim2.new(1, -20, 0, 36), UDim2.fromOffset(10, 4),
+	18, Enum.Font.GothamBold, COL.text).TextXAlignment = Enum.TextXAlignment.Left
+
+local CODES = {"UPDATE_92", "MAMORI", "PARRY"}
+
+local function redeemCode(code)
+	return pcall(function()
+		return ReplicatedStorage
+			:WaitForChild("Packages")
+			:WaitForChild("_Index")
+			:WaitForChild("sleitnick_knit@1.7.0")
+			:WaitForChild("knit")
+			:WaitForChild("Services")
+			:WaitForChild("CodeService")
+			:WaitForChild("RF")
+			:WaitForChild("Redeem")
+			:InvokeServer(code)
+	end)
+end
+
+local claimBtn = button(codesPage, "🎁 CLAIM ALL CODES", UDim2.new(1, -20, 0, 38), UDim2.fromOffset(10, 46), COL.button)
+local codesStatus = label(codesPage, "✓ Ready", UDim2.new(1, -20, 0, 26), UDim2.fromOffset(10, 92),
+	13, Enum.Font.Gotham, COL.good)
+
+local claiming = false
+claimBtn.MouseButton1Click:Connect(function()
+	if claiming then return end
+	claiming = true
+	local okCount = 0
+	for i, code in ipairs(CODES) do
+		codesStatus.Text = string.format("🔄 Redeeming %d/%d: %s", i, #CODES, code)
+		local ok = redeemCode(code)
+		if ok then okCount += 1 end
+		task.wait(0.5)
+	end
+	codesStatus.Text = string.format("✓ Done (%d/%d sent)", okCount, #CODES)
+	claiming = false
+end)
+
+-- ===== TOGGLE KEYBIND =====
+UserInputService.InputBegan:Connect(function(input)
+	if input.KeyCode == TOGGLE_KEY and not UserInputService:GetFocusedTextBox() then
+		window.Visible = not window.Visible
+	end
+end)
+
+selectTab("Style")
+print("[CLAUDE MENU] loaded - press RightShift to show/hide")
