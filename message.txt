@@ -10,7 +10,7 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 -- ===== CONFIG =====
-local TARGET_STYLES = {"sanju", "Feiko", "Timeskip Hinto"}
+local TARGET_STYLES = {"sanju", "Timeskip Kyamo", "Timeskip Hinto"}
 local TARGET_ABILITIES = {"Extra Touch", "Magnetic Pull", "Shield Breaker"}
 local TOGGLE_KEY = Enum.KeyCode.RightShift
 local MIN_INTERVAL = 0.55
